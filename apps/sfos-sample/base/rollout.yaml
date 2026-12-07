@@ -1,0 +1,44 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: sfos-sample
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: sfos-sample
+  template:
+    metadata:
+      labels:
+        app: sfos-sample
+    spec:
+      automountServiceAccountToken: false
+      # Pod Security "restricted" (sfos-dev enforces it).
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: sfos-sample
+          image: ghcr.io/stefanprodan/podinfo
+          ports:
+            - containerPort: 9898
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 9898
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          # Explicit, small: Autopilot bills requests and otherwise sets large defaults.
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 128Mi}
+  strategy:
+    canary:
+      steps:
+        - setWeight: 50
+        - pause: {}
+        - setWeight: 100
