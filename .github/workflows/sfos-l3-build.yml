@@ -1,0 +1,97 @@
+# SFOS L3 live check, the sandbox's trusted build (sfos-livecheck
+# -verify-image; docs/replays/l3-setup.md, "Signed images on ghcr.io").
+# When SFOS merges into sfos-l3-base, this builds the sample app
+# (cmd/l3app) into ghcr.io/<owner>/<repo>, pushes it under a build tag,
+# signs SLSA provenance and a CycloneDX SBOM for that digest with the
+# sandbox's build key (sfos-attest), attaches both to the image in ghcr.io,
+# and only then tags the image with the commit, which is how SFOS finds it.
+# SFOS verifies the digest against the build key's public key in the
+# tenant's registry credential before it promotes the release. The check's
+# reset commits are skipped.
+#
+# Set on the repository:
+#   secret   SFOS_BUILD_SIGNING_KEY  the build key (Ed25519 PKCS#8 PEM,
+#                                    sfos-attest -keygen); never printed
+#   variable SFOS_ATTEST_VERSION     the sfos-attest release to sign with
+#                                    (github.com/sfos-ai/sfos-attest), e.g. v0.1.0
+#   variable SFOS_ATTEST_SHA256      the SHA-256 of that release's
+#                                    sfos-attest-linux-amd64: what signs is
+#                                    pinned, and a swapped file fails the build
+#   variable SFOS_L3_UNSIGNED        "true" pushes the commit-tagged image
+#                                    without signing it: the negative check
+#                                    (SFOS must refuse it)
+name: sfos-l3-build
+on:
+  push:
+    branches: [sfos-l3-base]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Reset the SFOS L3') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the settings
+        env:
+          SFOS_ATTEST_VERSION: ${{ vars.SFOS_ATTEST_VERSION }}
+          SFOS_ATTEST_SHA256: ${{ vars.SFOS_ATTEST_SHA256 }}
+        run: |
+          if ! [[ "$SFOS_ATTEST_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || ! [[ "$SFOS_ATTEST_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::set the repository variables SFOS_ATTEST_VERSION (a release such as v0.1.0) and SFOS_ATTEST_SHA256 (its sfos-attest-linux-amd64 checksum)"
+            exit 1
+          fi
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >>"$GITHUB_ENV"
+      - name: Build and push under a build tag
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:build-$GITHUB_RUN_ID" .
+          docker push "$IMAGE:build-$GITHUB_RUN_ID"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:build-$GITHUB_RUN_ID" | cut -d@ -f2)
+          echo "DIGEST=$digest" >>"$GITHUB_ENV"
+          echo "pushed $IMAGE@$digest"
+      - name: Download sfos-attest and check its checksum
+        if: ${{ vars.SFOS_L3_UNSIGNED != 'true' }}
+        env:
+          SFOS_ATTEST_VERSION: ${{ vars.SFOS_ATTEST_VERSION }}
+          SFOS_ATTEST_SHA256: ${{ vars.SFOS_ATTEST_SHA256 }}
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/sfos-attest" \
+            "https://github.com/sfos-ai/sfos-attest/releases/download/$SFOS_ATTEST_VERSION/sfos-attest-linux-amd64"
+          echo "$SFOS_ATTEST_SHA256  $RUNNER_TEMP/sfos-attest" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/sfos-attest"
+      # sfos-attest reads the app's modules with `go version -m` for the SBOM.
+      - uses: actions/setup-go@v5
+        if: ${{ vars.SFOS_L3_UNSIGNED != 'true' }}
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Sign provenance and SBOM and attach them to the image
+        if: ${{ vars.SFOS_L3_UNSIGNED != 'true' }}
+        env:
+          SFOS_BUILD_SIGNING_KEY: ${{ secrets.SFOS_BUILD_SIGNING_KEY }}
+          SFOS_REGISTRY_USERNAME: ${{ github.actor }}
+          SFOS_REGISTRY_PASSWORD: ${{ github.token }}
+        run: |
+          if [ -z "$SFOS_BUILD_SIGNING_KEY" ]; then
+            echo "::error::the secret SFOS_BUILD_SIGNING_KEY is not set; the image is left without its commit tag"
+            exit 1
+          fi
+          cid=$(docker create "$IMAGE:build-$GITHUB_RUN_ID")
+          docker cp "$cid:/l3app" "$RUNNER_TEMP/l3app"
+          docker rm "$cid" >/dev/null
+          mkdir -p "$RUNNER_TEMP/att"
+          "$RUNNER_TEMP/sfos-attest" -image "$IMAGE" -digest "$DIGEST" -repo "$GITHUB_REPOSITORY" -sha "$GITHUB_SHA" \
+            -builder "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
+            -run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -binary "$RUNNER_TEMP/l3app" -out "$RUNNER_TEMP/att" -push https://ghcr.io
+      - name: Tag the image with the commit, only after it is signed
+        run: |
+          docker tag "$IMAGE:build-$GITHUB_RUN_ID" "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:$GITHUB_SHA"
+          echo "tagged $IMAGE@$DIGEST as $GITHUB_SHA"
