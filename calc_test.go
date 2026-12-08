@@ -1,0 +1,18 @@
+package calc
+
+import "testing"
+
+func TestSum(t *testing.T) {
+	for _, c := range []struct {
+		in   []int
+		want int
+	}{
+		{nil, 0},
+		{[]int{4}, 4},
+		{[]int{1, 2, 3}, 6},
+	} {
+		if got := Sum(c.in); got != c.want {
+			t.Errorf("Sum(%v) = %d, want %d", c.in, got, c.want)
+		}
+	}
+}
