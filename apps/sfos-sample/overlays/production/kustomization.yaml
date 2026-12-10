@@ -1,6 +1,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 images:
-- digest: sha256:06f40317cfb9a04be5124d11e42eb08292dcc1879bc83e7ac50af815d59f9e2e
+- digest: sha256:262578cde928d5c9eba3bce079976444f624c13ed0afb741d90d5423877496cb
   name: ghcr.io/stefanprodan/podinfo
   newName: ghcr.io/stefanprodan/podinfo
 kind: Kustomization
