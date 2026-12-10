@@ -1,8 +1,9 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
+images:
+- digest: sha256:cab90e04829cdae73199a8402882a4e3ccaf251b8a0d50bdefede0ab3f6371e7
+  name: ghcr.io/stefanprodan/podinfo
+  newName: ghcr.io/stefanprodan/podinfo
 kind: Kustomization
 namespace: sfos-dev
 resources:
-  - ../../base
-images:
-  - name: ghcr.io/stefanprodan/podinfo
-    digest: sha256:cab90e04829cdae73199a8402882a4e3ccaf251b8a0d50bdefede0ab3f6371e7
+- ../../base
