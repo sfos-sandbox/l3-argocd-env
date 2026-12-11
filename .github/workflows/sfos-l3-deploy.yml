@@ -1,0 +1,34 @@
+# SFOS L3 live check, deploy phase on GitHub with Argo CD (sfos-livecheck
+# -system github -deploy). When SFOS merges into sfos-l3-base, this points
+# the dev and production manifests on the env branch sfos-l3-env at the
+# merged commit: the image keeps its digest and carries the commit as its
+# tag, which is how Argo CD's applications show SFOS which commit they
+# deploy. Argo CD syncs dev on its own; production waits for a manual sync,
+# which SFOS runs once production is approved in SFOS. The check's reset
+# commits are skipped.
+name: sfos-l3-deploy
+on:
+  push:
+    branches: [sfos-l3-base]
+permissions:
+  contents: write
+jobs:
+  deploy:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Reset the SFOS L3') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: sfos-l3-env
+      - name: Point dev and production at the merged commit
+        run: |
+          for env in dev production; do
+            # The tag is the last ":" before "@" (a registry port stays);
+            # a digest with no tag gets one.
+            sed -i -E -e "s#(image: [^@]*/[^:/@]+):[^:/@]+@#\1:${GITHUB_SHA}@#" \
+              -e "s#(image: [^@]*/[^:/@]+)@#\1:${GITHUB_SHA}@#" "env/$env/deployment.yaml"
+          done
+          git config user.name sfos-l3-deploy
+          git config user.email sfos-l3-deploy@users.noreply.github.com
+          git commit -qam "Deploy ${GITHUB_SHA}"
+          git push -q origin HEAD:sfos-l3-env
