@@ -1,0 +1,25 @@
+# SFOS L3 live check (GitHub Actions on GitHub Enterprise Server or GHE.com).
+# SFOS dispatches this workflow on the change's branch and finds the run by
+# the correlation id in its run name. The job is named "unit": SFOS requires
+# the check ci.unit on the exact commit before it merges. On GHES, set the
+# repository variable SFOS_L3_RUNNER to a self-hosted runner label; GHE.com's
+# hosted runners use ubuntu-latest.
+name: sfos-validate
+run-name: sfos ${{ inputs.sfos_correlation_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      sfos_correlation_id:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ${{ vars.SFOS_L3_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - run: go test -v ./...
