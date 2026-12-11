@@ -21,7 +21,7 @@ spec:
     spec:
       containers:
         - name: l3-app
-          image: ghcr.io/stefanprodan/podinfo:initial@sha256:cab90e04829cdae73199a8402882a4e3ccaf251b8a0d50bdefede0ab3f6371e7
+          image: ghcr.io/sfos-sandbox/l3-argocd-env:5d91709f8d6a44d8f56666b25d7901f7f976f777@sha256:395cba36d8566f8112013c9e3b1ae4a6fbbab6ed8a5781c63d82601c52e8cc0c
           # Explicit requests: GKE Autopilot writes its own defaults (500m
           # CPU, 2Gi) into a Deployment without them, before the sandbox
           # namespace's LimitRange applies, and its quota (512Mi) then
