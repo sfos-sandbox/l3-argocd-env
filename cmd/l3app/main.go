@@ -40,8 +40,36 @@ func main() {
 	}
 }
 
-// setup registers the handlers.
+// cacheMB sizes the prefix-sum cache warmed at startup; L3_CACHE_MB
+// overrides it.
+const cacheMB = 160
+
+// prefix holds the sums of 0..i, so a range's sum is one subtraction.
+var prefix []int64
+
+// warm fills the prefix-sum cache before the server takes traffic.
+func warm() error {
+	mb := cacheMB
+	if v := os.Getenv("L3_CACHE_MB"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return fmt.Errorf("L3_CACHE_MB: %q is not a size in MiB", v)
+		}
+		mb = n
+	}
+	prefix = make([]int64, mb<<20/8)
+	for i := 1; i < len(prefix); i++ {
+		prefix[i] = prefix[i-1] + int64(i)
+	}
+	tel.Log("INFO", "cache warmed", "entries", len(prefix))
+	return nil
+}
+
+// setup warms the cache and registers the handlers.
 func setup() error {
+	if err := warm(); err != nil {
+		return err
+	}
 	http.HandleFunc("/readyz", traced("/readyz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") }))
 	http.HandleFunc("/", traced("/", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, calc.Sum(numbers(r.URL.Query().Get("n"))))
