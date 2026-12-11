@@ -48,6 +48,7 @@ const defaultMaxNumbers = 1000
 
 // setup reads the limits and registers the handlers.
 func setup() error {
+	maxNumbers = make(map[string]int)
 	for _, route := range []string{"/", "/readyz"} {
 		maxNumbers[route] = defaultMaxNumbers
 	}
