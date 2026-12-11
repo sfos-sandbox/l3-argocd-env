@@ -6,8 +6,8 @@ package calc
 // Sum adds the numbers in xs.
 func Sum(xs []int) int {
 	total := 0
-	for i := 1; i < len(xs); i++ {
-		total += xs[i]
+	for _, x := range xs {
+		total += x
 	}
 	return total
 }
