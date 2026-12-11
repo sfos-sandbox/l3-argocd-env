@@ -40,11 +40,34 @@ func main() {
 	}
 }
 
-// setup registers the handlers.
+// maxNumbers caps how many numbers one request may sum, per route;
+// L3_MAX_NUMBERS overrides the default ("/=500").
+var maxNumbers map[string]int
+
+const defaultMaxNumbers = 1000
+
+// setup reads the limits and registers the handlers.
 func setup() error {
+	for _, route := range []string{"/", "/readyz"} {
+		maxNumbers[route] = defaultMaxNumbers
+	}
+	for _, kv := range strings.Split(os.Getenv("L3_MAX_NUMBERS"), ",") {
+		if route, v, ok := strings.Cut(kv, "="); ok {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return fmt.Errorf("L3_MAX_NUMBERS: %s: %w", route, err)
+			}
+			maxNumbers[route] = n
+		}
+	}
 	http.HandleFunc("/readyz", traced("/readyz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") }))
 	http.HandleFunc("/", traced("/", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, calc.Sum(numbers(r.URL.Query().Get("n"))))
+		xs := numbers(r.URL.Query().Get("n"))
+		if len(xs) > maxNumbers["/"] {
+			http.Error(w, "too many numbers", http.StatusRequestEntityTooLarge)
+			return
+		}
+		fmt.Fprintln(w, calc.Sum(xs))
 	}))
 	return nil
 }
