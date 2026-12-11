@@ -27,10 +27,12 @@ spec:
           # namespace's LimitRange applies, and its quota (512Mi) then
           # refuses every pod (sfos-deploy's L3 sandbox, 2026-12-09).
           resources:
-            requests: {cpu: 50m, memory: 64Mi}
-            # The app needs about 10 MiB; the repair check's oom failure
-            # warms a 160 MiB cache and is killed at this limit.
-            limits: {memory: 96Mi}
+            requests: {cpu: 50m, memory: 128Mi}
+            # The app needs about 10 MiB, but its startup cache warm-up
+            # (about 160 MiB) was OOMKilled at the former 96Mi limit, so
+            # the limit leaves headroom above that peak. Two pods during a
+            # rollout (2 x 256Mi) still fit the namespace quota (512Mi).
+            limits: {memory: 256Mi}
           env:
             - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://lgtm.observability:4318"}
             - {name: OTEL_SERVICE_NAME, value: sfos-sandbox/l3-argocd-env}
