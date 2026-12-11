@@ -1,0 +1,43 @@
+# The SFOS L3 check's dev app with telemetry, for the release repair
+# check (sfos-livecheck -repair, roadmap 269): the app sends its logs and
+# spans to the kind cluster's LGTM stack (scripts/argocd-kind.sh lgtm),
+# named after its repository, as SFOS records an observed deployment's app
+# (environment in deployment.environment); a pod that never becomes ready
+# fails the rollout within a minute (progressDeadlineSeconds).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: l3-app
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 60
+  selector:
+    matchLabels:
+      app: l3-app
+  template:
+    metadata:
+      labels:
+        app: l3-app
+    spec:
+      containers:
+        - name: l3-app
+          image: ghcr.io/stefanprodan/podinfo:initial@sha256:cab90e04829cdae73199a8402882a4e3ccaf251b8a0d50bdefede0ab3f6371e7
+          # Explicit requests: GKE Autopilot writes its own defaults (500m
+          # CPU, 2Gi) into a Deployment without them, before the sandbox
+          # namespace's LimitRange applies, and its quota (512Mi) then
+          # refuses every pod (sfos-deploy's L3 sandbox, 2026-12-09).
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            # The app needs about 10 MiB; the repair check's oom failure
+            # warms a 160 MiB cache and is killed at this limit.
+            limits: {memory: 96Mi}
+          env:
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://lgtm.observability:4318"}
+            - {name: OTEL_SERVICE_NAME, value: sfos-sandbox/l3-argocd-env}
+            - {name: OTEL_RESOURCE_ATTRIBUTES, value: "deployment.environment=dev"}
+          ports:
+            - containerPort: 9898
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 9898

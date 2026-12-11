@@ -1,0 +1,44 @@
+# SFOS L3 repair check: CI of the environment branch (sfos-l3-env), which
+# Argo CD deploys from. A configuration fix of the release (a memory limit)
+# is a pull request into this branch; SFOS dispatches this workflow on the
+# fix's branch and requires the job "unit" (ci.unit) on its exact commit.
+# It checks that every manifest parses and every container keeps resource
+# requests no larger than its limits.
+name: sfos-validate
+run-name: sfos ${{ inputs.sfos_correlation_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      sfos_correlation_id:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install --quiet pyyaml
+      - name: manifests parse, requests within limits
+        shell: python
+        run: |
+          import glob, re, sys, yaml
+          units = {"Ki": 2**10, "Mi": 2**20, "Gi": 2**30, "": 1}
+          def size(v):
+              m = re.fullmatch(r"(\d+)(Ki|Mi|Gi|)", str(v))
+              if not m:
+                  sys.exit(f"unreadable quantity {v!r}")
+              return int(m[1]) * units[m[2]]
+          files = glob.glob("env/**/*.yaml", recursive=True)
+          if not files:
+              sys.exit("no manifests under env/")
+          for f in files:
+              for doc in yaml.safe_load_all(open(f)):
+                  spec = ((doc or {}).get("spec") or {}).get("template", {}).get("spec", {})
+                  for c in spec.get("containers", []):
+                      r = c.get("resources", {})
+                      req, lim = r.get("requests", {}).get("memory"), r.get("limits", {}).get("memory")
+                      if req and lim and size(req) > size(lim):
+                          sys.exit(f"{f}: {c['name']} requests {req} above its limit {lim}")
+              print("ok", f)
