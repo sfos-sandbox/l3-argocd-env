@@ -41,8 +41,9 @@ func main() {
 }
 
 // cacheMB sizes the prefix-sum cache warmed at startup; L3_CACHE_MB
-// overrides it.
-const cacheMB = 160
+// overrides it. No handler reads the cache, so it is off by default: a
+// 160 MiB default got the pod OOMKilled at startup under its 96Mi limit.
+const cacheMB = 0
 
 // prefix holds the sums of 0..i, so a range's sum is one subtraction.
 var prefix []int64
